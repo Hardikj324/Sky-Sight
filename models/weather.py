@@ -1,28 +1,24 @@
-from sqlalchemy import Column,Integer,String,ForeignKey,Float
-from backend.database import Base
+# backend/app/models/location.py
+
+from sqlalchemy import Column, Integer, String, Float, ForeignKey
 from sqlalchemy.orm import relationship
-from .auth import User
+from backend.database import Base 
 
-class CurrentLocationWeather(Base):
-    __tablename__ = "current_weather"
-
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column( Integer, ForeignKey("users.id"), unique=True)
-
-    current_latitude = Column(Float,index=True, nullable=False,default=28.6139)
-    current_longitude = Column(Float,index=True,default=77.2090)
-    
-    user = relationship("User", back_populates="location")
-    
-class SaveLocationWeather(Base):
-    __tablename__ = "save_weather"
+class UserLocationPreferences(Base): 
+    __tablename__ = "user_location_preferences" 
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), unique=True)
+    user_id = Column(Integer, ForeignKey("users.id"), unique=True,nullable=False) 
 
-    save_location_1 = Column(String, nullable=True)
-    save_location_2 = Column(String, nullable=True)
-    save_location_3 = Column(String, nullable=True)
-    save_location_4 = Column(String, nullable=True)
+    
+    current_latitude = Column(Float, nullable=True, default=None)  
+    current_longitude = Column(Float, nullable=True, default=None) 
 
-    user = relationship("User", back_populates="save_location")
+    
+    slot1_name = Column(String(100), nullable=True)
+    slot2_name = Column(String(100), nullable=True)
+    slot3_name = Column(String(100), nullable=True)
+    slot4_name = Column(String(100), nullable=True)
+
+ 
+    owner = relationship("User", back_populates="location_preferences") 
