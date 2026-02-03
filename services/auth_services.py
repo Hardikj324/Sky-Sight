@@ -47,6 +47,3 @@ def refresh(db: Session, refresh_token: str):
         return HTTPException(status_code=404,detail="User not found")
     new_access_token = create_access_token(email)
     return {"access_token": new_access_token, "refresh_token": refresh_token, "token_type": "bearer"}
-
-
-

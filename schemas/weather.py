@@ -84,7 +84,6 @@ class AirQualityDetails(BaseModel):
     nitrogen_dioxide: Optional[float]
     ozone: Optional[float]
 
-# --- Main Comprehensive Weather Response (Pollen field removed) ---
 class ComprehensiveWeatherResponse(BaseModel):
     latitude: float
     longitude: float
@@ -97,4 +96,3 @@ class ComprehensiveWeatherResponse(BaseModel):
     daily_forecast: List[DailyForecastItem]
 
     air_quality: AirQualityDetails
-    # pollen: Optional[PollenDetails] = None # REMOVED
