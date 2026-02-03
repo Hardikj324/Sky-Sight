@@ -7,6 +7,7 @@ from backend.services.weather_services import get_comprehensive_weather_data
 from backend.utils.security import decode_token
 from backend.models.auth import User
 from backend.models.weather import UserLocationPreferences
+from backend.utils.converters import city_to_coordinates
 
 router = APIRouter(prefix="/weather", tags=["weather"])
 
@@ -69,7 +70,7 @@ async def current_location(currentLocation:CurrentLocationUpdateRequest,db:Sessi
 
     return weather_data
 
-@router.patch("/save-location",response_model=UserLocationPreferencesResponse,status_code=status.HTTP_200_OK)
+@router.patch("/save-locations",response_model=UserLocationPreferencesResponse,status_code=status.HTTP_200_OK)
 def saved_location(savedLocation:SavedSlotsUpdateRequest,db:Session=Depends(get_db),token: str = Depends(oauth2_scheme)):
     payload = decode_token(token)
     user_id = payload.get("user_id")
@@ -113,4 +114,56 @@ def saved_location(savedLocation:SavedSlotsUpdateRequest,db:Session=Depends(get_
     db.refresh(location_pref)
 
     return location_pref
+
+@router.get("/saved-locations",response_model=AllSavedLocationsWithWeatherResponse,status_code=status.HTTP_200_OK,)
+async def get_saved_locations_weather(db: Session = Depends(get_db),token: str = Depends(oauth2_scheme)):
+    payload = decode_token(token)
+    user_id = payload.get("user_id")
+
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication token",
+        )
+    location_pref = (
+        db.query(UserLocationPreferences)
+        .filter(UserLocationPreferences.user_id==user_id)
+        .first()
+    )
+
+    if not location_pref:
+        return {"locations": []}
+    
+    slot_names = [
+        location_pref.slot1_name,
+        location_pref.slot2_name,
+        location_pref.slot3_name,
+        location_pref.slot4_name,
+    ]
+
+    slot_names = [s for s in slot_names if s] # remove None values
+    locations_with_weather = []
+
+    for city in slot_names:
+        try:
+            lat,lon = city_to_coordinates(city)
+            weather_data = await get_comprehensive_weather_data(
+                lat=lat,
+                lon=lon,
+            )
+            if weather_data:
+                locations_with_weather.append(
+                    {
+                        "name": city,
+                        "latitude": lat,
+                        "longitude": lon,
+                        "current_weather_data": weather_data,
+                    }
+                )
+        except Exception:
+            continue
+    
+    return {
+        "locations": locations_with_weather
+    }
 
