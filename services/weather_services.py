@@ -11,7 +11,7 @@ from backend.schemas.weather import (
     AirQualityDetails,
 )
 from typing import List
-from cache_service import cache_set
+from .cache_service import cache_set
 
 city = "Delhi"
 lat,lon = city_to_coordinates(city)
@@ -25,7 +25,7 @@ async def get_comprehensive_weather_data(lat:float,lon:float):
                 f"latitude={lat}&longitude={lon}&timezone=auto&forecast_days=7"
                 f"&current_weather=true"
                 f"&hourly=temperature_2m,apparent_temperature,weather_code,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,cloud_cover,uv_index,visibility"
-                f"&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset,uv_index_max"
+                f"&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset,uv_index_max,moon_phase"
             )
             forecast_response = await client.get(forecast_url, timeout=10)
             forecast_response.raise_for_status()
