@@ -32,8 +32,8 @@ def login(db:Session,creds:UserLogin):
     if not db_user or not verify_password(creds.password, db_user.hashed_password):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
 
-    access_token = create_access_token(db_user.name)
-    refresh_token = create_refresh_token(db_user.name)
+    access_token = create_access_token(db_user.id, db_user.email)
+    refresh_token = create_refresh_token(db_user.id, db_user.email)
     return {"access_token": access_token, "refresh_token": refresh_token, "token_type": "bearer"}
 
 def refresh(db: Session, refresh_token: str):
@@ -41,9 +41,10 @@ def refresh(db: Session, refresh_token: str):
     if not payload or payload.get("type") != "refresh":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
    
-    email = payload.get("sub")
-    user = db.query(User).filter(User.email == email).first()
+    user_id = payload.get("user_id")  
+    user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        return HTTPException(status_code=404,detail="User not found")
-    new_access_token = create_access_token(email)
+        raise HTTPException(status_code=404, detail="User not found")  
+    
+    new_access_token = create_access_token(user.id, user.email)
     return {"access_token": new_access_token, "refresh_token": refresh_token, "token_type": "bearer"}
