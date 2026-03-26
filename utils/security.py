@@ -19,13 +19,13 @@ def create_token(payload: Dict[str,Any],expires_delta: timedelta)-> str:
     to_encode.update({"exp":datetime.now() + expires_delta})
     return jwt.encode(to_encode,settings.SECRET_KEY,algorithm=settings.ALGORITHM)
 
-def create_access_token(sub: str) -> str:
+def create_access_token(user_id: int, email: str) -> str:
     expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    return create_token({"sub": sub, "type": "access"}, expires)
+    return create_token({"user_id": user_id, "sub": email, "type": "access"}, expires)
 
-def create_refresh_token(sub: str) -> str:
+def create_refresh_token(user_id: int, email: str) -> str:
     expires = timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
-    return create_token({"sub": sub, "type": "refresh"}, expires)
+    return create_token({"user_id": user_id, "sub": email, "type": "refresh"}, expires)
 
 def decode_token(token: str) -> Optional[Dict[str, Any]]:
     try:
