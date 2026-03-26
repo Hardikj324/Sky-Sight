@@ -1,6 +1,6 @@
+from __future__ import annotations
 from pydantic import BaseModel,Field
 from typing import Optional,List
-from __future__ import annotations
 
 class CurrentLocationUpdateRequest(BaseModel):
     current_latitude:float
@@ -29,7 +29,6 @@ class SavedLocationItemWithWeather(BaseModel):
 class AllSavedLocationsWithWeatherResponse(BaseModel):
     locations: List[SavedLocationItemWithWeather]
 
-from __future__ import annotations
 from pydantic import BaseModel, Field
 from typing import Optional, List
 
