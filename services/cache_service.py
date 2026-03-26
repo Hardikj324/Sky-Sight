@@ -1,20 +1,19 @@
-import aioredis
-import asyncio
+import redis.asyncio
 
-redis = None
+redis_client = None
 
 async def init_redis():
-    global redis
+    global redis_client
+    redis_client = await redis.asyncio.from_url("redis://localhost", decode_responses=True)
 
-    redis = await aioredis.from_url("redis://localhost",decode_responses=True)
-
-async def cache_set(key:str,value:str,ex:int=300):
-    if redis is None:
+async def cache_set(key: str, value: str, ex: int = 300):
+    global redis_client
+    if redis_client is None:
         await init_redis()
-    await redis.set(key,value,ex=ex)
+    await redis_client.set(key, value, ex=ex)
 
 async def cache_get(key: str):
-    if redis is None:
+    global redis_client
+    if redis_client is None:
         await init_redis()
-    return await redis.get(key)
-
+    return await redis_client.get(key)
