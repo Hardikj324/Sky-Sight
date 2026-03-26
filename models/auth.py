@@ -10,14 +10,8 @@ class User(Base):
     email = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=False)
 
-    location = relationship(
-        "CurrentLocationWeather",
-        back_populates="user",
-        uselist=False
-    )
-
-    save_location = relationship(
-        "SaveLocationWeather",
-        back_populates="user",
+    location_preferences = relationship(
+        "UserLocationPreferences",
+        back_populates="owner",
         uselist=False
     )
