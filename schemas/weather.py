@@ -74,7 +74,6 @@ class DailyForecastItem(BaseModel):
     sunrise: str
     sunset: str
     uv_index_max: float
-    moon_phase: int
 
 class AirQualityDetails(BaseModel):
     pm25: Optional[float]
