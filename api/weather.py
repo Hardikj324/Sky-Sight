@@ -23,6 +23,11 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 @router.post("/current-location",response_model=ComprehensiveWeatherResponse,status_code=status.HTTP_200_OK,)
 async def current_location(currentLocation:CurrentLocationUpdateRequest,db:Session=Depends(get_db),token: str = Depends(oauth2_scheme),):
     payload = decode_token(token)
+    if payload is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired authentication token",
+        )
     user_id = payload.get("user_id")
 
     if user_id is None:
@@ -70,54 +75,43 @@ async def current_location(currentLocation:CurrentLocationUpdateRequest,db:Sessi
 
     return weather_data
 
-@router.patch("/save-locations",response_model=UserLocationPreferencesResponse,status_code=status.HTTP_200_OK)
-def saved_location(savedLocation:SavedSlotsUpdateRequest,db:Session=Depends(get_db),token: str = Depends(oauth2_scheme)):
+@router.patch("/save-locations", response_model=UserLocationPreferencesResponse, status_code=status.HTTP_200_OK)
+def saved_location(savedLocation: SavedSlotsUpdateRequest, db: Session = Depends(get_db), token: str = Depends(oauth2_scheme)):
     payload = decode_token(token)
+    if payload is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired authentication token")
     user_id = payload.get("user_id")
-
     if user_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authentication token",
-        )
-    
-    user = db.query(User).filter(User.id==user_id).first()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication token")
 
+    user = db.query(User).filter(User.id == user_id).first()
     if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found",
-        )
-    
-    location_pref = (db.query(UserLocationPreferences).filter(UserLocationPreferences.user_id==user_id).first())
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    location_pref = db.query(UserLocationPreferences).filter(UserLocationPreferences.user_id == user_id).first()
 
     if not location_pref:
-        location_pref = UserLocationPreferences(
-            user_id=user.id,
-            slot1_name=savedLocation.slot1,
-            slot2_name=savedLocation.slot2,
-            slot3_name=savedLocation.slot3,
-            slot4_name=savedLocation.slot4,
-        )
+        location_pref = UserLocationPreferences(user_id=user.id)
         db.add(location_pref)
-    else:
-        if savedLocation.slot1 is not None:
-            location_pref.slot1_name = savedLocation.slot1
-        if savedLocation.slot2 is not None:
-            location_pref.slot2_name = savedLocation.slot2
-        if savedLocation.slot3 is not None:
-            location_pref.slot3_name = savedLocation.slot3
-        if savedLocation.slot4 is not None:
-            location_pref.slot4_name = savedLocation.slot4
+
+    # Always overwrite all slots — null means "clear this slot"
+    location_pref.slot1_name = savedLocation.slot1
+    location_pref.slot2_name = savedLocation.slot2
+    location_pref.slot3_name = savedLocation.slot3
+    location_pref.slot4_name = savedLocation.slot4
 
     db.commit()
     db.refresh(location_pref)
-
     return location_pref
 
 @router.get("/saved-locations",response_model=AllSavedLocationsWithWeatherResponse,status_code=status.HTTP_200_OK,)
 async def get_saved_locations_weather(db: Session = Depends(get_db),token: str = Depends(oauth2_scheme)):
     payload = decode_token(token)
+    if payload is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired authentication token",
+        )
     user_id = payload.get("user_id")
 
     if not user_id:
@@ -141,7 +135,7 @@ async def get_saved_locations_weather(db: Session = Depends(get_db),token: str =
         location_pref.slot4_name,
     ]
 
-    slot_names = [s for s in slot_names if s] # remove None values
+    slot_names = [s for s in slot_names if s] 
     locations_with_weather = []
 
     for city in slot_names:
