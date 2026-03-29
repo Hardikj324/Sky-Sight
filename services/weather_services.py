@@ -13,9 +13,6 @@ from backend.schemas.weather import (
 from typing import List
 from .cache_service import cache_set
 
-city = "Delhi"
-lat,lon = city_to_coordinates(city)
-print(f"City: {city}, Latitude: {lat}, Longitude: {lon}")
 
 async def get_comprehensive_weather_data(lat:float,lon:float):
     try:
@@ -24,15 +21,15 @@ async def get_comprehensive_weather_data(lat:float,lon:float):
                 f"https://api.open-meteo.com/v1/forecast?"
                 f"latitude={lat}&longitude={lon}&timezone=auto&forecast_days=7"
                 f"&current_weather=true"
-                f"&hourly=temperature_2m,apparent_temperature,weather_code,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,cloud_cover,uv_index,visibility"
-                f"&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset,uv_index_max,moon_phase"
+                f"&hourly=temperature_2m,apparent_temperature,weather_code,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,cloud_cover,uv_index,visibility,relative_humidity_2m,pressure_msl,is_day"
+                f"&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset,uv_index_max"
             )
             forecast_response = await client.get(forecast_url, timeout=10)
             forecast_response.raise_for_status()
             forecast_data = forecast_response.json()
 
             aq_url = (
-                f"https://api.open-meteo.com/v1/air-quality?" # Note: Use settings for base URL
+                f"https://air-quality-api.open-meteo.com/v1/air-quality?"
                 f"latitude={lat}&longitude={lon}&hourly=pm2_5,pm10,nitrogen_dioxide,ozone&timezone=auto"
             )
             aq_response = await client.get(aq_url, timeout=5)
@@ -79,7 +76,6 @@ async def get_comprehensive_weather_data(lat:float,lon:float):
                 sunrise=daily_data_raw["sunrise"][0],
                 sunset=daily_data_raw["sunset"][0],
                 uv_index_max=daily_data_raw["uv_index_max"][0],
-                moon_phase=daily_data_raw["moon_phase"][0],
             )
 
             # --- Process Hourly Forecast (next 24 hours from current_index) ---
@@ -105,7 +101,7 @@ async def get_comprehensive_weather_data(lat:float,lon:float):
 
             # --- Process Daily Forecast (next 6 days, excluding today) ---
             daily_forecast_list: List[DailyForecastItem] = []
-            for i in range(1, len(daily_data_raw["time"])): # Start from index 1 for tomorrow
+            for i in range(0,len(daily_data_raw["time"])): # Start from index 1 for tomorrow
                 daily_forecast_list.append(
                     DailyForecastItem(
                         date=daily_data_raw["time"][i],
@@ -121,7 +117,6 @@ async def get_comprehensive_weather_data(lat:float,lon:float):
                         sunrise=daily_data_raw["sunrise"][i],
                         sunset=daily_data_raw["sunset"][i],
                         uv_index_max=daily_data_raw["uv_index_max"][i],
-                        moon_phase=daily_data_raw["moon_phase"][i],
                     )
                 )
 

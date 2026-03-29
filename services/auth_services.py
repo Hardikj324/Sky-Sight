@@ -11,7 +11,7 @@ from backend.utils.security import (
 )
 
 def signup(db: Session, user: UserCreate):
-    if db.query(User).filter(User.name==user.name).first():
+    if db.query(User).filter(User.name == user.name).first():
         raise HTTPException(status_code=400, detail="Username already exists")
     if db.query(User).filter(User.email == user.email).first():
         raise HTTPException(status_code=400, detail="Email already exists")
@@ -25,26 +25,44 @@ def signup(db: Session, user: UserCreate):
     db.add(new_user)
     db.commit()
     db.refresh(new_user)
-    return {"message": "User created successfully", "id": new_user.id, "name": new_user.name}
+    return new_user
 
-def login(db:Session,creds:UserLogin):
+
+def login(db: Session, creds: UserLogin):
     db_user = db.query(User).filter(User.email == creds.email).first()
     if not db_user or not verify_password(creds.password, db_user.hashed_password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials"
+        )
 
+    # UPDATED: Pass user_id and email
     access_token = create_access_token(db_user.id, db_user.email)
     refresh_token = create_refresh_token(db_user.id, db_user.email)
-    return {"access_token": access_token, "refresh_token": refresh_token, "token_type": "bearer"}
+    return {
+        "access_token": access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer"
+    }
+
 
 def refresh(db: Session, refresh_token: str):
     payload = decode_token(refresh_token)
     if not payload or payload.get("type") != "refresh":
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
-   
-    user_id = payload.get("user_id")  
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token"
+        )
+
+    user_id = payload.get("user_id")
     user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")  
     
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
     new_access_token = create_access_token(user.id, user.email)
-    return {"access_token": new_access_token, "refresh_token": refresh_token, "token_type": "bearer"}
+    return {
+        "access_token": new_access_token,
+        "refresh_token": refresh_token,
+        "token_type": "bearer"
+    }
