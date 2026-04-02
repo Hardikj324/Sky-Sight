@@ -87,6 +87,8 @@ class ComprehensiveWeatherResponse(BaseModel):
     longitude: float
     elevation: float
 
+    timezone: str
+
     current: CurrentWeatherDetails
     today_summary: DailyForecastItem
 

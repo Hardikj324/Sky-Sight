@@ -134,6 +134,7 @@ async def get_comprehensive_weather_data(lat:float,lon:float):
                 latitude=lat,
                 longitude=lon,
                 elevation=forecast_data["elevation"],
+                timezone=forecast_data["timezone"],
                 current=current_details,
                 today_summary=today_summary_item,
                 hourly_forecast=hourly_forecast_list,

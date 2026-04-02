@@ -3,7 +3,7 @@ from fastapi import HTTPException, status
 from backend.models.alerts import Alert, AlertLog
 from backend.models.auth import User
 from backend.schemas.alerts import AlertCreate, AlertUpdate, AlertResponse
-from datetime import datetime
+from datetime import datetime,UTC
 from typing import List
 
 def create_alert(db: Session, user_id: int, alert_data: AlertCreate):
@@ -87,7 +87,7 @@ def log_alert_trigger(db: Session, alert_id: int, current_value: float,
         location_lat=location_lat,
         location_lon=location_lon,
         message=message,
-        triggered_at=datetime.utcnow(),
+        triggered_at=datetime.now(UTC),
     )
 
     db.add(alert_log)
