@@ -12,6 +12,7 @@ from backend.models.auth import User
 from backend.schemas.chat import ChatHistoryResponse, ChatMessageResponse
 from backend.api.alerts import get_current_user
 from backend.config import settings
+from backend.utils.encryption import encrypt_content, decrypt_content
 
 # Ensure uploads directory exists
 UPLOAD_DIR = os.path.join(os.getcwd(), "backend", "uploads")
@@ -87,10 +88,13 @@ async def websocket_endpoint(websocket: WebSocket, city: str, token: str):
             media_url = data.get("media_url")
             
             if content or media_url:
+                # Encrypt text content before saving to Database
+                encrypted_text = encrypt_content(content) if content else None
+                
                 new_msg = ChatMessage(
                     city=city,
                     user_id=user.id,
-                    content=content,
+                    content=encrypted_text,
                     media_url=media_url,
                     created_at=datetime.now(UTC)
                 )
@@ -98,13 +102,13 @@ async def websocket_endpoint(websocket: WebSocket, city: str, token: str):
                 db.commit()
                 db.refresh(new_msg)
                 
-                # Broadcast back to everyone in the room
+                # Broadcast back to everyone in the room (use original content for live broadcast)
                 broadcast_data = {
                     "id": new_msg.id,
                     "city": new_msg.city,
                     "user_id": user.id,
                     "user_name": user.name,
-                    "content": new_msg.content,
+                    "content": content, # Use plain text content for immediate broadcast
                     "media_url": new_msg.media_url,
                     "created_at": new_msg.created_at.isoformat()
                 }
@@ -129,12 +133,15 @@ def get_chat_history(city: str, db: Session = Depends(get_db), current_user: Use
     
     payload = []
     for msg in messages:
+        # Decrypt text content for the response
+        decrypted_text = decrypt_content(msg.content)
+        
         payload.append({
             "id": msg.id,
             "city": msg.city,
             "user_id": msg.user_id,
             "user_name": msg.user.name if msg.user else "Unknown",
-            "content": msg.content,
+            "content": decrypted_text,
             "media_url": msg.media_url,
             "created_at": msg.created_at
         })
