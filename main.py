@@ -20,7 +20,8 @@ async def lifespan(app: FastAPI):
     global shared_http_client
 
     # 1. Initialize Redis cache
-    await init_redis()
+    from backend.config import settings
+    await init_redis(settings.REDIS_URL)
 
     # 2. Create a persistent HTTP client with optimized connection pooling
     limits = httpx.Limits(
