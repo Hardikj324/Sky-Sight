@@ -8,7 +8,7 @@ class UserLocationPreferences(Base):
     __tablename__ = "user_location_preferences" 
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), unique=True,nullable=False) 
+    user_id = Column(Integer, ForeignKey("users.id"), unique=True, nullable=False, index=True) 
 
     
     current_latitude = Column(Float, nullable=True, default=None)  
