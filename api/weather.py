@@ -67,14 +67,10 @@ async def current_location(
     if user_id is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication token")
 
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-
     # ── Save location in background — does NOT block weather fetch ──
     background_tasks.add_task(
         _save_location_sync,
-        user_id=user.id,
+        user_id=user_id,
         lat=currentLocation.current_latitude,
         lon=currentLocation.current_longitude,
     )
@@ -82,7 +78,7 @@ async def current_location(
     # ── Fetch weather immediately ───────────────────────────────────
     weather_data = await get_comprehensive_weather_data(
         lat=currentLocation.current_latitude,
-        lon=currentLocation.current_longitude,
+        lon=currentLocation.current_longitude
     )
 
     if not weather_data:
@@ -144,34 +140,33 @@ async def get_saved_locations_weather(db: Session = Depends(get_db),token: str =
     if not location_pref:
         return {"locations": []}
     
-    slot_names = [
-        location_pref.slot1_name,
-        location_pref.slot2_name,
-        location_pref.slot3_name,
-        location_pref.slot4_name,
-    ]
+    slot_names = [s for s in [location_pref.slot1_name, location_pref.slot2_name, location_pref.slot3_name, location_pref.slot4_name] if s]
+    
+    if not slot_names:
+        return {"locations": []}
 
-    slot_names = [s for s in slot_names if s] 
-    locations_with_weather = []
-
-    for city in slot_names:
+    async def _fetch_city_weather(city: str):
+        """Helper task for parallel execution."""
         try:
-            lat,lon = city_to_coordinates(city)
-            weather_data = await get_comprehensive_weather_data(
-                lat=lat,
-                lon=lon,
-            )
+            lat, lon = await city_to_coordinates(city)
+            weather_data = await get_comprehensive_weather_data(lat=lat, lon=lon)
             if weather_data:
-                locations_with_weather.append(
-                    {
-                        "name": city,
-                        "latitude": lat,
-                        "longitude": lon,
-                        "current_weather_data": weather_data,
-                    }
-                )
-        except Exception:
-            continue
+                return {
+                    "name": city,
+                    "latitude": lat,
+                    "longitude": lon,
+                    "current_weather_data": weather_data,
+                }
+        except Exception as e:
+            print(f"Error fetching parallel weather for {city}: {e}")
+        return None
+
+    # ── 🚀 PARALLEL FETCHING: Launch all 4 cities at once ────────────────
+    tasks = [_fetch_city_weather(city) for city in slot_names]
+    results = await asyncio.gather(*tasks)
+    
+    # Filter out any failed None results
+    locations_with_weather = [r for r in results if r]
     
     return {
         "locations": locations_with_weather

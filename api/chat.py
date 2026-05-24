@@ -10,7 +10,7 @@ from backend.database import engine, SessionLocal
 from backend.models.chat import ChatMessage
 from backend.models.auth import User
 from backend.schemas.chat import ChatHistoryResponse, ChatMessageResponse
-from backend.api.alerts import get_current_user
+from backend.api.alerts import get_current_user_id
 from backend.config import settings
 from backend.utils.encryption import encrypt_content, decrypt_content
 
@@ -46,12 +46,16 @@ class ConnectionManager:
                 del self.active_connections[city]
 
     async def broadcast(self, city: str, message: dict):
-        if city in self.active_connections:
-            for connection in self.active_connections[city]:
-                try:
-                    await connection.send_json(message)
-                except Exception:
-                    pass
+        if city not in self.active_connections:
+            return
+        dead = []
+        for connection in self.active_connections[city]:
+            try:
+                await connection.send_json(message)
+            except Exception:
+                dead.append(connection)
+        for conn in dead:
+            self.disconnect(city, conn)
 
 manager = ConnectionManager()
 
@@ -88,31 +92,37 @@ async def websocket_endpoint(websocket: WebSocket, city: str, token: str):
             media_url = data.get("media_url")
             
             if content or media_url:
-                # Encrypt text content before saving to Database
-                encrypted_text = encrypt_content(content) if content else None
-                
-                new_msg = ChatMessage(
-                    city=city,
-                    user_id=user.id,
-                    content=encrypted_text,
-                    media_url=media_url,
-                    created_at=datetime.now(UTC)
-                )
-                db.add(new_msg)
-                db.commit()
-                db.refresh(new_msg)
-                
-                # Broadcast back to everyone in the room (use original content for live broadcast)
-                broadcast_data = {
-                    "id": new_msg.id,
-                    "city": new_msg.city,
-                    "user_id": user.id,
-                    "user_name": user.name,
-                    "content": content, # Use plain text content for immediate broadcast
-                    "media_url": new_msg.media_url,
-                    "created_at": new_msg.created_at.isoformat()
-                }
-                await manager.broadcast(city, broadcast_data)
+                try:
+                    # Encrypt text content before saving to Database
+                    encrypted_text = encrypt_content(content) if content else None
+                    
+                    new_msg = ChatMessage(
+                        city=city,
+                        user_id=user.id,
+                        content=encrypted_text,
+                        media_url=media_url,
+                        created_at=datetime.now(UTC)
+                    )
+                    db.add(new_msg)
+                    db.commit()
+                    db.refresh(new_msg)
+
+                    # Broadcast back to everyone in the room (use original content for live broadcast)
+                    broadcast_data = {
+                        "id": new_msg.id,
+                        "city": new_msg.city,
+                        "user_id": user.id,
+                        "user_name": user.name,
+                        "content": content, # Use plain text content for immediate broadcast
+                        "media_url": new_msg.media_url,
+                        "created_at": new_msg.created_at.isoformat()
+                    }
+                    await manager.broadcast(city, broadcast_data)
+
+                except Exception as e:
+                    db.rollback()
+                    print(f"Error saving chat message: {e}")
+                    # ✅ Skip broadcasting — new_msg is invalid after a rollback
 
     except WebSocketDisconnect:
         manager.disconnect(city, websocket)
@@ -122,7 +132,7 @@ async def websocket_endpoint(websocket: WebSocket, city: str, token: str):
 
 
 @router.get("/history/{city}", response_model=ChatHistoryResponse)
-def get_chat_history(city: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+async def get_chat_history(city: str, db: Session = Depends(get_db), current_user_id: int = Depends(get_current_user_id)):
     """Fetch the last 24 hours of messages for a given city."""
     yesterday = datetime.now(UTC) - timedelta(hours=24)
     
@@ -149,7 +159,7 @@ def get_chat_history(city: str, db: Session = Depends(get_db), current_user: Use
     return {"city": city, "messages": payload}
 
 @router.post("/upload")
-async def upload_chat_media(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+async def upload_chat_media(file: UploadFile = File(...), current_user_id: int = Depends(get_current_user_id)):
     """Uploads an image or video to back the ephemeral chat system."""
     # Validate Extension
     allowed_exts = {".png", ".jpg", ".jpeg", ".gif", ".mp4", ".mov", ".webm"}
