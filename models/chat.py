@@ -11,7 +11,7 @@ class ChatMessage(Base):
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     content = Column(String, nullable=True) # Text message
     media_url = Column(String, nullable=True) # Optional photo/video
-    created_at = Column(DateTime, default=datetime.now(UTC), index=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC), index=True)
 
     # Relationship to user to easily grab their name
     user = relationship("User", backref="messages")

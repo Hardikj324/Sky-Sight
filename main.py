@@ -4,14 +4,39 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.gzip import GZipMiddleware
 from backend.api import auth, weather, alerts, news, chat, world_pulse
-from backend.database import Base, engine
+from backend.database import Base, engine,SessionLocal
 from backend.services.cache_service import init_redis, close_redis
 import httpx
 import os
+from datetime import datetime, timedelta, UTC
+from backend.models.chat import ChatMessage
+import asyncio
+
 
 # ── Shared HTTP Client (reused across all requests) ───────────
 # Avoids the massive overhead of creating a new connection pool per request.
 shared_http_client: httpx.AsyncClient = None
+
+async def cleanup_old_chat_messages():
+    """Background loop that permanently deletes messages older than 24 hours."""
+    while True:
+        try:
+            db = SessionLocal()
+            yesterday = datetime.now(UTC) - timedelta(hours=24)
+            deleted_count = db.query(ChatMessage).filter(ChatMessage.created_at<yesterday).delete()
+            db.commit()
+            if deleted_count > 0:
+                    print(f"[CLEANUP] Permanently deleted {deleted_count} expired chat messages from the database.")
+        except Exception as e:
+            print(f"[CLEANUP ERROR] Failed to clean chat messages: {e}")
+        finally:
+            db.close()
+        await asyncio.sleep(3600)
+
+
+def get_shared_http_client() -> httpx.AsyncClient:
+    """Safely return the global persistence client."""
+    return shared_http_client
 
 
 @asynccontextmanager
@@ -33,17 +58,19 @@ async def lifespan(app: FastAPI):
         limits=limits,
         timeout=httpx.Timeout(15.0, connect=5.0),
     )
-    print("✅ Shared HTTP client initialized.")
+    print("[OK] Shared HTTP client initialized.")
 
     # Store on app state so services can access it
     app.state.http_client = shared_http_client
 
-    yield  # App is running
+    cleanup_task = asyncio.create_task(cleanup_old_chat_messages())
+    yield  # app runs...
+    cleanup_task.cancel()
 
     # Shutdown cleanup
     await shared_http_client.aclose()
     await close_redis()
-    print("✅ Resources cleaned up.")
+    print("[OK] Resources cleaned up.")
 
 
 app = FastAPI(title="Sky Sight App", lifespan=lifespan)
