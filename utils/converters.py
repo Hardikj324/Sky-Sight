@@ -1,16 +1,42 @@
-import requests
+from backend.services.cache_service import cache_get, cache_set
 import json
 
-def city_to_coordinates(city:str):
+async def city_to_coordinates(city: str):
+    # ── 1. Check Redis Cache ───────────────────────────────────
+    cache_key = f"geo:{city.lower().replace(' ', '_')}"
+    cached_geo = await cache_get(cache_key)
+    if cached_geo:
+        # print(f"📍 GEO CACHE HIT for {city}")
+        data = json.loads(cached_geo)
+        return data["lat"], data["lon"]
+
+    # ── 2. Async External API Call ─────────────────────────────
+    import httpx
     
-    geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={city}&count=1"
-    geo_response = requests.get(geo_url)
-    geo_data = geo_response.json()
+    try:
+        geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={city}&count=1"
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(geo_url)
+            response.raise_for_status() # Crash safely if API is down
+            geo_data = response.json()
 
-    lat = geo_data["results"][0]["latitude"]
-    lon = geo_data["results"][0]["longitude"]
 
-    return lat,lon
+        if not geo_data.get("results"):
+            raise ValueError(f"City '{city}' not found")
+
+        lat = geo_data["results"][0]["latitude"]
+        lon = geo_data["results"][0]["longitude"]
+    except ValueError as ve:
+        # Re-raise the "not found" error directly
+        raise ve
+    except Exception as e:
+        print(f"[GEOCODING ERROR] Failed to fetch coordinates for {city}: {e}")
+        raise ValueError(f"Failed to fetch coordinates for '{city}' due to an external API error.")
+
+    # ── 3. Save to Cache (Cities don't move, so we cache for a long time) ──
+    await cache_set(cache_key, json.dumps({"lat": lat, "lon": lon}), ex=86400) # 24 hours
+    
+    return lat, lon
 
 def calculate_aqi_pm25(concentration):
     breakpoints = [

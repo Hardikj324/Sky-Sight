@@ -37,9 +37,10 @@ def _get_client() -> httpx.AsyncClient:
     return _fallback_client
 
 
-async def get_comprehensive_weather_data(lat: float, lon: float) -> Optional[ComprehensiveWeatherResponse]:
-    # ── Cache check ────────────────────────────────────────────
+
+async def get_comprehensive_weather_data(lat, lon):
     cache_key = f"weather:{round(lat, 3)}:{round(lon, 3)}"
+    
     try:
         cached_data = await cache_get(cache_key)
         if cached_data:
@@ -191,9 +192,12 @@ async def get_comprehensive_weather_data(lat: float, lon: float) -> Optional[Com
 
         # ── Cache the result for 5 minutes ────────────────────
         try:
-            await cache_set(cache_key, final_response.model_dump_json(), ex=300)
+            # Dump to JSON once
+            json_dump = final_response.model_dump_json()
+            await cache_set(cache_key, json_dump, ex=300)
         except Exception as cache_err:
             print(f"Cache set error (non-critical): {cache_err}")
+            json_dump = final_response.model_dump_json()
 
         return final_response
 
@@ -206,3 +210,4 @@ async def get_comprehensive_weather_data(lat: float, lon: float) -> Optional[Com
     except Exception as e:
         print(f"Unexpected error in weather service: {e}", exc_info=True)
         return None
+

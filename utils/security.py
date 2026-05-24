@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta,UTC
 from typing import Optional, Dict, Any
 from passlib.context import CryptContext
 import jwt
@@ -18,7 +18,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 def create_token(payload: Dict[str, Any], expires_delta: timedelta) -> str:
     to_encode = payload.copy()
-    to_encode.update({"exp": datetime.utcnow() + expires_delta})
+    to_encode.update({"exp": datetime.now(UTC) + expires_delta})
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 

@@ -17,9 +17,9 @@ async def init_redis(url: str = "redis://localhost"):
         )
         # Verify connection is alive
         await redis_client.ping()
-        print("✅ Redis connected successfully.")
+        print("[OK] Redis connected successfully.")
     except Exception as e:
-        print(f"⚠️  Redis unavailable ({e}). Caching disabled — app will still work.")
+        print(f"[WARN] Redis unavailable ({e}). Caching disabled - app will still work.")
         redis_client = None
 
 
@@ -50,3 +50,12 @@ async def cache_get(key: str) -> Optional[str]:
     except Exception as e:
         print(f"Cache get error (non-critical): {e}")
         return None
+
+async def cache_delete(key: str):
+    """Explicitly delete a key from Redis. Silently skips if Redis is unavailable."""
+    if redis_client is None:
+        return
+    try:
+        await redis_client.delete(key)
+    except Exception as e:
+        print(f"Cache delete error (non-critical): {e}")
