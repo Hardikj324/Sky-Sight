@@ -11,9 +11,12 @@ import os
 from datetime import datetime, timedelta, UTC
 from backend.models.chat import ChatMessage
 import asyncio
-
+from slowapi.errors import RateLimitExceeded
+from slowapi import _rate_limit_exceeded_handler # Rate Limiter Exception Handler give 429 Too Many Requests error
+from backend.utils.rate_limit import limiter
 
 # ── Shared HTTP Client (reused across all requests) ───────────
+
 # Avoids the massive overhead of creating a new connection pool per request.
 shared_http_client: httpx.AsyncClient = None
 
@@ -74,6 +77,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Sky Sight App", lifespan=lifespan)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # ── Middleware ─────────────────────────────────────────────────
 # GZip compresses API responses — reduces bandwidth by ~70%

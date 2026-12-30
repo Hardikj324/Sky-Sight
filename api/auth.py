@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Body, HTTPException, status
+from fastapi import APIRouter, Depends, Body, HTTPException, status, Request
 from sqlalchemy.orm import Session
 from fastapi.security import OAuth2PasswordBearer
 from backend.database import SessionLocal
@@ -6,6 +6,7 @@ from backend.schemas.auth import UserCreate, UserLogin, Token
 from backend.services.auth_services import signup, login, refresh
 from backend.utils.security import decode_token
 from backend.models.auth import User
+from backend.utils.rate_limit import limiter
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -23,7 +24,8 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
 
 @router.post("/signup", response_model=Token)
-def signup_user(user: UserCreate, db: Session = Depends(get_db)):
+@limiter.limit("3/minute")
+def signup_user(request: Request, user: UserCreate, db: Session = Depends(get_db)):
     new_user = signup(db, user)
     if not new_user:
         raise HTTPException(
@@ -35,12 +37,15 @@ def signup_user(user: UserCreate, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=Token)
-def login_user(user: UserLogin, db: Session = Depends(get_db)):
+@limiter.limit("5/minute")
+def login_user(request: Request, user: UserLogin, db: Session = Depends(get_db)):
     return login(db, user)
 
 
 @router.post("/refresh", response_model=Token)
+@limiter.limit("3/minute")
 def refresh_token_endpoint(
+    request: Request,
     db: Session = Depends(get_db),
     refresh_token: str = Body(..., embed=True)
 ):

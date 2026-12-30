@@ -1,5 +1,6 @@
 import httpx
 import json
+import traceback
 from backend.utils.converters import calculate_aqi_pm25, city_to_coordinates, map_weather_code_to_description
 from datetime import datetime
 from backend.schemas.weather import (
@@ -39,6 +40,8 @@ def _get_client() -> httpx.AsyncClient:
 
 
 async def get_comprehensive_weather_data(lat, lon):
+    api_lat = round(lat, 1)
+    api_lon = round(lon, 1)
     cache_key = f"weather:{round(lat, 3)}:{round(lon, 3)}"
     
     try:
@@ -54,7 +57,7 @@ async def get_comprehensive_weather_data(lat, lon):
 
         forecast_url = (
             f"https://api.open-meteo.com/v1/forecast?"
-            f"latitude={lat}&longitude={lon}&timezone=auto&forecast_days=7"
+            f"latitude={api_lat}&longitude={api_lon}&timezone=auto&forecast_days=7"
             f"&current_weather=true"
             f"&hourly=temperature_2m,apparent_temperature,weather_code,precipitation_probability,"
             f"precipitation,wind_speed_10m,wind_gusts_10m,cloud_cover,uv_index,visibility,"
@@ -66,7 +69,7 @@ async def get_comprehensive_weather_data(lat, lon):
 
         aq_url = (
             f"https://air-quality-api.open-meteo.com/v1/air-quality?"
-            f"latitude={lat}&longitude={lon}&hourly=pm2_5,pm10,nitrogen_dioxide,ozone&timezone=auto"
+            f"latitude={api_lat}&longitude={api_lon}&hourly=pm2_5,pm10,nitrogen_dioxide,ozone&timezone=auto"
         )
 
         # ── Fire both requests concurrently ───────────────────
@@ -164,9 +167,21 @@ async def get_comprehensive_weather_data(lat, lon):
         ]
 
         aq_hourly = aq_data.get("hourly", {})
+        
         def safe_aq(key):
             try:
-                return aq_hourly[key][current_index]
+                # 1. Try the exact current hour first
+                val = aq_hourly[key][current_index]
+                if val is not None:
+                    return val
+                
+                # 2. If null (due to API delay), check the previous 1 to 3 hours
+                for offset in range(1, 4):
+                    fallback_idx = current_index - offset
+                    if fallback_idx >= 0 and aq_hourly[key][fallback_idx] is not None:
+                        return aq_hourly[key][fallback_idx]
+                        
+                return None
             except (KeyError, IndexError, TypeError):
                 return None
 
@@ -190,11 +205,11 @@ async def get_comprehensive_weather_data(lat, lon):
             air_quality=air_quality_details,
         )
 
-        # ── Cache the result for 5 minutes ────────────────────
+        
         try:
             # Dump to JSON once
             json_dump = final_response.model_dump_json()
-            await cache_set(cache_key, json_dump, ex=300)
+            await cache_set(cache_key, json_dump, ex=3600)  # 1 hour (Open-Meteo updates hourly)
         except Exception as cache_err:
             print(f"Cache set error (non-critical): {cache_err}")
             json_dump = final_response.model_dump_json()
@@ -208,6 +223,6 @@ async def get_comprehensive_weather_data(lat, lon):
         print(f"Network error during weather fetch: {e}")
         return None
     except Exception as e:
-        print(f"Unexpected error in weather service: {e}", exc_info=True)
+        print(f"Unexpected error in weather service: {e}")
+        traceback.print_exc()
         return None
-

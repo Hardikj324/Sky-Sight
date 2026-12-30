@@ -40,24 +40,24 @@ class CurrentWeatherDetails(BaseModel):
     wind_speed: float
     wind_direction: float
     humidity: float
-    pressure: float
-    visibility: float
-    uv_index: float
+    pressure: Optional[float] = None
+    visibility: Optional[float] = None
+    uv_index: Optional[float] = None
     is_day: bool
 
 class HourlyForecastItem(BaseModel):
     time: str
     temperature: float
-    feels_like: float
+    feels_like: Optional[float] = None
     weather_code: int
     condition_description: str
-    precipitation_probability: float
-    precipitation: float
-    wind_speed: float
-    wind_gusts: float
-    cloud_cover: float
-    uv_index: float
-    visibility: float
+    precipitation_probability: Optional[float] = None
+    precipitation: Optional[float] = None
+    wind_speed: Optional[float] = None
+    wind_gusts: Optional[float] = None
+    cloud_cover: Optional[float] = None
+    uv_index: Optional[float] = None
+    visibility: Optional[float] = None
     is_day: bool
 
 class DailyForecastItem(BaseModel):
@@ -66,14 +66,15 @@ class DailyForecastItem(BaseModel):
     condition_description: str
     temperature_max: float
     temperature_min: float
-    apparent_temperature_max: float
-    apparent_temperature_min: float
-    precipitation_sum: float
-    precipitation_probability_max: float
-    wind_speed_max: float
+    apparent_temperature_max: Optional[float] = None
+    apparent_temperature_min: Optional[float] = None
+    precipitation_sum: Optional[float] = None
+    precipitation_probability_max: Optional[float] = None
+    wind_speed_max: Optional[float] = None
+    wind_direction_dominant: Optional[float] = None
     sunrise: str
     sunset: str
-    uv_index_max: float
+    uv_index_max: Optional[float] = None
 
 class AirQualityDetails(BaseModel):
     pm25: Optional[float]

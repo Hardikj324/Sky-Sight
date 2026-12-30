@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Body, HTTPException, status, BackgroundTasks
+from fastapi import APIRouter, Depends, Body, HTTPException, status, BackgroundTasks, Request
 from sqlalchemy.orm import Session
 from backend.database import SessionLocal
 from fastapi.security import OAuth2PasswordBearer
@@ -13,6 +13,7 @@ from backend.models.auth import User
 from backend.models.weather import UserLocationPreferences
 from backend.utils.converters import city_to_coordinates
 import asyncio
+from backend.utils.rate_limit import limiter
 
 router = APIRouter(prefix="/weather", tags=["weather"])
 
@@ -117,7 +118,8 @@ def saved_location(savedLocation: SavedSlotsUpdateRequest, db: Session = Depends
     return location_pref
 
 @router.get("/saved-locations",response_model=AllSavedLocationsWithWeatherResponse,status_code=status.HTTP_200_OK,)
-async def get_saved_locations_weather(db: Session = Depends(get_db),token: str = Depends(oauth2_scheme)):
+@limiter.limit("30/minute")
+async def get_saved_locations_weather(request: Request, db: Session = Depends(get_db), token: str = Depends(oauth2_scheme)):
     payload = decode_token(token)
     if payload is None:
         raise HTTPException(

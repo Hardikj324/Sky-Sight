@@ -1,18 +1,22 @@
+from backend.utils import security
 import os
 import shutil
 import uuid
 import jwt
-from typing import List, Dict
+from typing import List, Dict,Any
 from datetime import datetime, timedelta,UTC
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Depends, HTTPException, UploadFile, File
 from sqlalchemy.orm import Session
-from backend.database import engine, SessionLocal
+from backend.database import SessionLocal
 from backend.models.chat import ChatMessage
 from backend.models.auth import User
-from backend.schemas.chat import ChatHistoryResponse, ChatMessageResponse
+from backend.schemas.chat import ChatHistoryResponse
 from backend.api.alerts import get_current_user_id
 from backend.config import settings
 from backend.utils.encryption import encrypt_content, decrypt_content
+from backend.services.cache_service import get_pubsub_client
+import json
+import asyncio
 
 # Ensure uploads directory exists
 UPLOAD_DIR = os.path.join(os.getcwd(), "backend", "uploads")
@@ -32,6 +36,8 @@ class ConnectionManager:
     def __init__(self):
         # city -> list of active websockets
         self.active_connections: Dict[str, List[WebSocket]] = {}
+        self.redis_tasks: Dict[str, asyncio.Task] = {}
+        self.pubsubs: Dict[str, Any] = {}
 
     async def connect(self, city: str, websocket: WebSocket):
         await websocket.accept()
@@ -39,17 +45,72 @@ class ConnectionManager:
             self.active_connections[city] = []
         self.active_connections[city].append(websocket)
 
+        if city not in self.redis_tasks:
+            task = asyncio.create_task(self._start_redis_listener(city))
+            self.redis_tasks[city] = task
+    
+    async def _start_redis_listener(self,city:str):
+        """Runs ONCE per city per worker process."""
+        client = await get_pubsub_client()
+
+        if client is None:
+            return 
+
+        pubsub = client.pubsub()
+        await pubsub.subscribe(city)
+        self.pubsubs[city] = pubsub
+
+        try:
+            async for message in pubsub.listen():
+                if message['type'] == 'message':
+                    try:
+                        data = json.loads(message['data'])
+                        await self.broadcast_local(city,data)
+                    except Exception as e:
+                        print(f"Error broadcasting message: {e}")
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            print(f"Redis listener error for {city}: {e}")
+        finally:
+            ps = self.pubsubs.pop(city, None)
+
+            if ps:
+                try:
+                    await ps.unsubscribe(city)
+                    await ps.aclose()
+                except Exception as e:
+                    print(f"Error unsubscribing from Redis: {e}")
+
+            self.redis_tasks.pop(city, None)
+
+            
     def disconnect(self, city: str, websocket: WebSocket):
         if city in self.active_connections and websocket in self.active_connections[city]:
             self.active_connections[city].remove(websocket)
             if not self.active_connections[city]:
                 del self.active_connections[city]
+            
+        # Cancel the Redis listener task when no more connections exist for this city
+        if city not in self.active_connections:
+            task = self.redis_tasks.pop(city,None)
+            if task:          # ← add this guard
+                task.cancel()
+            
+    async def publish(self, city: str, message: dict):
+        """Publish to Redis — delivered to ALL workers subscribed to this city."""
+        client = await get_pubsub_client()
+        if client:
+            await client.publish(city, json.dumps(message)) # ← Normal path (Redis UP)
+        else:
+            await self.broadcast_local(city, message)  # ← Fallback (Redis DOWN)
 
-    async def broadcast(self, city: str, message: dict):
+    async def broadcast_local(self, city: str, message: dict):
+        """Send to all sockets connected to THIS worker only."""
         if city not in self.active_connections:
             return
         dead = []
-        for connection in self.active_connections[city]:
+        for connection in list(self.active_connections.get(city, [])):
             try:
                 await connection.send_json(message)
             except Exception:
@@ -72,64 +133,69 @@ def get_user_from_token(token: str, db: Session):
 
 @router.websocket("/ws/{city}")
 async def websocket_endpoint(websocket: WebSocket, city: str, token: str):
-    db: Session = SessionLocal()
     
-    # Authenticate via token in query params
-    user = get_user_from_token(token, db)
-    if not user:
-        await websocket.close(code=1008) # Policy Violation
-        db.close()
-        return
-
+    # Step 1: Authenticate — grab DB only for a split second
+    with SessionLocal() as db:
+        # Authenticate via token in query params
+        user = get_user_from_token(token, db)
+        if not user:
+            await websocket.close(code=1008) # Policy Violation
+            return
     await manager.connect(city, websocket)
+    
+
+    # Step 4: Main loop — receive from THIS user, save to DB, publish to Redis
+
     try:
         while True:
             # Wait for any incoming messages from this user's socket
             data = await websocket.receive_json()
-            
             # Construct DB Message
             content = data.get("content")
             media_url = data.get("media_url")
             
             if content or media_url:
-                try:
-                    # Encrypt text content before saving to Database
-                    encrypted_text = encrypt_content(content) if content else None
-                    
-                    new_msg = ChatMessage(
-                        city=city,
-                        user_id=user.id,
-                        content=encrypted_text,
-                        media_url=media_url,
-                        created_at=datetime.now(UTC)
-                    )
-                    db.add(new_msg)
-                    db.commit()
-                    db.refresh(new_msg)
+                # Encrypt text content before saving to Database
+                encrypted_text = await asyncio.to_thread(encrypt_content, content) if content else None
 
-                    # Broadcast back to everyone in the room (use original content for live broadcast)
-                    broadcast_data = {
-                        "id": new_msg.id,
-                        "city": new_msg.city,
-                        "user_id": user.id,
-                        "user_name": user.name,
-                        "content": content, # Use plain text content for immediate broadcast
-                        "media_url": new_msg.media_url,
-                        "created_at": new_msg.created_at.isoformat()
-                    }
-                    await manager.broadcast(city, broadcast_data)
+                msg_created_at = datetime.now(UTC)
+                with SessionLocal() as db:
+                    try:
+                        new_msg = ChatMessage(
+                            city=city,
+                            user_id=user.id,
+                            content=encrypted_text,
+                            media_url=media_url,
+                            created_at=datetime.now(UTC)
+                        )
+                        db.add(new_msg)
+                        db.flush() # get id without committing
+                        msg_id = new_msg.id
+                        db.commit()
+                    except Exception as e:
+                        db.rollback()
+                        print(f"Error saving chat message: {e}")
+                        continue  # Skip broadcasting — message was not saved
 
-                except Exception as e:
-                    db.rollback()
-                    print(f"Error saving chat message: {e}")
-                    # ✅ Skip broadcasting — new_msg is invalid after a rollback
+                # Broadcast to everyone in the room (plain text, not encrypted)
+                broadcast_data = {
+                    "id": msg_id,
+                    "city": city,
+                    "user_id": user.id,
+                    "user_name": user.name,
+                    "content": content,
+                    "media_url": media_url,
+                    "created_at": msg_created_at.isoformat()
+                }
+                await manager.publish(city, broadcast_data)
+
+
 
     except WebSocketDisconnect:
-        manager.disconnect(city, websocket)
+        pass
+    
     finally:
-        db.close()
-
-
+        manager.disconnect(city,websocket)
 
 @router.get("/history/{city}", response_model=ChatHistoryResponse)
 async def get_chat_history(city: str, db: Session = Depends(get_db), current_user_id: int = Depends(get_current_user_id)):
@@ -140,13 +206,16 @@ async def get_chat_history(city: str, db: Session = Depends(get_db), current_use
         ChatMessage.city == city,
         ChatMessage.created_at >= yesterday
     ).order_by(ChatMessage.created_at.asc()).all()
-    
+
     payload = []
-    for msg in messages:
-        # Decrypt text content for the response
-        decrypted_text = decrypt_content(msg.content)
-        
-        payload.append({
+    # 1. Decrypt all messages in parallel (OUTSIDE the loop)
+    decrypted_texts = await asyncio.gather(
+        *[asyncio.to_thread(decrypt_content, msg.content) for msg in messages]
+    )
+
+    # 2. Pair each message with its decrypted text
+    payload = [
+        {
             "id": msg.id,
             "city": msg.city,
             "user_id": msg.user_id,
@@ -154,9 +223,12 @@ async def get_chat_history(city: str, db: Session = Depends(get_db), current_use
             "content": decrypted_text,
             "media_url": msg.media_url,
             "created_at": msg.created_at
-        })
-        
+        }
+        for msg, decrypted_text in zip(messages, decrypted_texts)
+    ]
+
     return {"city": city, "messages": payload}
+
 
 @router.post("/upload")
 async def upload_chat_media(file: UploadFile = File(...), current_user_id: int = Depends(get_current_user_id)):
